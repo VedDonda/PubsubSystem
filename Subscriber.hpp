@@ -3,28 +3,33 @@
 
 #include <string>
 #include <vector>
-#include "Message.hpp"
+#include <mutex>
+#include "ISubscriber.hpp"
 
-class Subscriber {
-private:
-    std::string id;
-    std::string name;
-    std::vector<Message> messageQueue;
-    bool active;
-
+class Subscriber : public ISubscriber{
 public:
     Subscriber(std::string id, std::string name);
-    
-    std::string getId() const;
-    std::string getName() const;
+
+    void onMessage(const Message& message) override;
+    std::string getId() const override;
+    std::string getName() const override;
+
     bool isActive() const;
-    const std::vector<Message>& getMessageQueue() const;
-    
-    void receiveMessage(const Message& message);
-    void displayMessages() const;
-    void clearMessages();
     void setActive(bool status);
+
+    void displayMessages();
+    void clearMessages();
+    size_t messageCount() const;
+
     void displayInfo() const;
+
+private:
+    std::string id_;
+    std::string name_;
+    bool active_;
+
+    mutable std::mutex messageMutex_;
+    std::vector<Message> messageQueue_;
 };
 
-#endif 
+#endif

@@ -1,71 +1,143 @@
-# Publisher-Subscriber (Pub-Sub) System
+# Publish-Subscribe Messaging System in C++
 
-## Overview
-
-A low-level design implementation of the Publisher-Subscriber messaging pattern in C++. The system decouples message producers (publishers) from message consumers (subscribers) through a topic-based routing mechanism.
+A custom implementation of the Publish-Subscribe (Pub/Sub) messaging pattern built from the ground up in C++. The project demonstrates core object-oriented design principles including interfaces, polymorphism, manual memory management, and the Observer design pattern.
 
 ---
 
-## Requirements
+## Overview
 
-1. Publishers must be able to publish messages to named topics.
-2. Subscribers must be able to subscribe to one or more topics and receive all messages published to those topics.
-3. The system must support multiple concurrent publishers and subscribers.
-4. Messages must be delivered to all active subscribers of a topic at the time of publishing.
-5. Subscribers must be able to dynamically subscribe and unsubscribe from topics at runtime.
-6. The system must maintain per-subscriber message history.
+The system allows callers to post messages to named topics and delivers those messages asynchronously to all registered subscribers of that topic. All components — topics, subscribers, and the central broker — are designed as independent, loosely coupled entities managed through a single orchestrating class.
+
+The project ships with two entry points: an automated demo (`PubSubDemo.cpp`) and a fully interactive CLI application (`InteractiveMain.cpp`) that allows runtime creation and management of all entities.
+
+---
+
+## Tech Stack
+
+| Category | Technology |
+|---|---|
+| Language | C++ |
+| Paradigm | Object-Oriented Programming |
+| Design Patterns | Observer, Interface Abstraction |
+| Memory Management | Manual (RAII via destructor) |
+| Standard Libraries | `<vector>`, `<string>`, `<algorithm>`, `<ctime>`, `<thread>`, `<chrono>` |
+| Build | g++ |
 
 ---
 
 ## Architecture
 
-### Classes
+The system is composed of five distinct classes across separate translation units:
 
-| Class | Responsibility |
-|---|---|
-| `Message` | Represents a single message unit containing the topic name and message content. |
-| `Topic` | Manages a named channel. Maintains a list of active subscribers and broadcasts messages to all of them upon publish. |
-| `Subscriber` | Represents a consumer identified by a unique auto-generated ID. Stores all received messages internally. |
-| `PubSubSystem` | Central coordinator. Manages topic lifecycle, subscriber registration, and routes publish/subscribe/unsubscribe operations. |
-| `PubSubDemo` | Entry point demonstrating system usage with multiple topics and subscribers. |
+```
+PubSubSystem  (Broker / Orchestrator)
+├── Topic[]              - named channels; hold a list of Subscriber pointers
+│   └── publishMessage() - iterates subscribers and calls onMessage()
+└── Subscriber[]         - concrete ISubscriber; stores received messages in a local queue
+    └── messageQueue     - vector<Message> accumulated per subscriber
+```
+
+### Class Responsibilities
+
+| Class / Interface | File | Responsibility |
+|---|---|---|
+| `ISubscriber` | `ISubscriber.hpp` | Abstract interface declaring `onMessage()`, `getId()`, `getName()` as pure virtual methods |
+| `Message` | `Message.hpp / .cpp` | Immutable value object holding topic name, content, and a `std::time_t` timestamp |
+| `Topic` | `Topic.hpp / .cpp` | Named channel; maintains a `vector<Subscriber*>` and fans out messages on publish |
+| `Subscriber` | `Subscriber.hpp / .cpp` | Implements `ISubscriber`; accumulates received messages in an internal queue |
+| `PubSubSystem` | `PubSubSystem.hpp / .cpp` | Central broker; owns all `Topic*` and `Subscriber*` objects; handles lifecycle, ID generation, and lookup |
 
 ---
 
 ## Key Design Decisions
 
-- **Unique Subscriber IDs**: Each subscriber is assigned an auto-incremented ID (e.g., `SUB1`, `SUB2`) at registration time to avoid naming conflicts.
-- **Topic Isolation**: Topics are independent entities. Removing a subscriber from one topic does not affect their subscriptions to other topics.
-- **Ownership Management**: The `PubSubSystem` owns all heap-allocated `Topic` and `Subscriber` objects and is responsible for their cleanup on destruction.
-- **Duplicate Prevention**: Attempting to create a topic with an already existing name returns `nullptr` without modifying the system state.
+**Interface-Based Subscriber Contract**
+`ISubscriber` is a pure abstract class with virtual destructor, ensuring any class can be plugged into the system as a subscriber without modifying existing code. This enables future extension (e.g., network subscribers, logging subscribers) through polymorphism rather than modification.
+
+**Manual Memory Management with RAII**
+`PubSubSystem`'s destructor iterates both the `topics` and `subscribers` vectors and explicitly deletes each heap-allocated object. Subscribers are also unlinked from all topics before deletion to prevent dangling pointers.
+
+**Auto-Generated Subscriber IDs**
+An internal counter (`subscriberIdCounter`) generates sequential string IDs in the format `SUB1`, `SUB2`, etc. This decouples identity from name and allows multiple subscribers with identical display names.
+
+**Active/Inactive State**
+Both `Topic` and `Subscriber` maintain an `active` boolean flag. The `PubSubSystem::publish()` method checks `topic->isActive()` before delivering any message, providing a clean enable/disable mechanism without removing the entity.
 
 ---
 
-## How to Build and Run
+## Features
 
-```bash
-g++ -std=c++17 Message.cpp Topic.cpp Subscriber.cpp PubSubSystem.cpp PubSubDemo.cpp -o pubsub
-./pubsub
+- Dynamic runtime creation and deletion of topics and subscribers
+- Many-to-many subscription: one subscriber can follow multiple topics; one topic can have many subscribers
+- Message timestamping using `std::time_t`
+- Per-subscriber message queue with display and clear operations
+- Subscribe and unsubscribe operations at runtime
+- Input-validated interactive CLI with a menu-driven interface
+- Clean resource deallocation on exit via the destructor
+
+---
+
+## Project Structure
+
+```
+Pub-Sub-System/
+├── ISubscriber.hpp          # Abstract subscriber interface
+├── Message.hpp / .cpp       # Message value object
+├── Topic.hpp / .cpp         # Topic (channel) class
+├── Subscriber.hpp / .cpp    # Concrete subscriber implementation
+├── PubSubSystem.hpp / .cpp  # Central broker and orchestrator
+├── PubSubDemo.cpp           # Automated end-to-end demonstration
+└── InteractiveMain.cpp      # Menu-driven interactive CLI
 ```
 
 ---
 
-## Example Usage
+## Build and Run
 
-```cpp
-PubSubSystem system;
+**Compile the automated demo:**
+```bash
+g++ -o pubsub_demo PubSubDemo.cpp PubSubSystem.cpp Topic.cpp Subscriber.cpp Message.cpp ContentFilter.cpp PriorityFilter.cpp ThreadPool.cpp
+./pubsub_demo
+```
 
-Topic* tech = system.createTopic("Technology", "Tech news and updates");
+**Compile the interactive CLI:**
+```bash
+g++ -o pubsub_interactive InteractiveMain.cpp PubSubSystem.cpp Topic.cpp Subscriber.cpp Message.cpp ContentFilter.cpp PriorityFilter.cpp ThreadPool.cpp
+./pubsub_interactive
+```
 
-Subscriber* john = system.addSubscriber("John");
-Subscriber* alice = system.addSubscriber("Alice");
+---
 
-system.subscribe(john->getId(), "Technology");
-system.subscribe(alice->getId(), "Technology");
+## Sample Interaction (Interactive Mode)
 
-system.publish("Technology", "New AI breakthrough announced.");
+```
+========== PUB-SUB SYSTEM ==========
+  1. Create Topic
+  2. Add Subscriber
+  3. Subscribe to Topic
+  4. Unsubscribe from Topic
+  5. Publish Message
+  6. View Subscriber Messages
+  7. View All Topics
+  8. View All Subscribers
+  9. Exit
+====================================
+Choose: 1
+  Topic name: Technology
+  Description: Tech news and updates
+  [OK] Topic "Technology" created.
 
-system.displaySubscriberMessages(john->getId());
-system.displaySubscriberMessages(alice->getId());
+Choose: 2
+  Subscriber name: Alice
+  [OK] Subscriber "Alice" created with ID: SUB1
 
-system.unsubscribe(john->getId(), "Technology");
+Choose: 3
+  Subscriber ID (e.g. SUB1): SUB1
+  Topic name: Technology
+  [OK] SUB1 subscribed to "Technology".
+
+Choose: 5
+  Topic name: Technology
+  Message content: New AI breakthrough announced.
+  [OK] Message published to "Technology" - delivered to all subscribers.
 ```
