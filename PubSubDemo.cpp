@@ -4,13 +4,12 @@
 #include <iostream>
 #include <thread>
 #include <chrono>
+#include <vector>
 
 static void banner(const std::string& title) {
-    std::cout << "\n╔══════════════════════════════════════════╗\n";
-    std::cout << "║  " << title;
-    for (int i = (int)title.size(); i < 40; ++i) std::cout << ' ';
-    std::cout << "║\n";
-    std::cout << "╚══════════════════════════════════════════╝\n";
+    std::cout << "\n============================================\n";
+    std::cout << "  " << title << "\n";
+    std::cout << "============================================\n";
 }
 
 int main() {
@@ -52,37 +51,51 @@ int main() {
     system.displaySubscriberMessages(alice->getId());
     system.displaySubscriberMessages(bob->getId());
 
-
-    banner("2. ContentFilter Strategy");
+    banner("2. ContentFilter Strategy & Updating");
 
     Topic* news = system.createTopic("News", "General news");
     Subscriber* carol = system.addSubscriber("Carol");
     system.subscribe(carol->getId(), "News");
 
-    system.addTopicFilter("News",
-        std::make_unique<ContentFilter>("spam"));
-
+    system.addTopicFilter("News", std::make_unique<ContentFilter>("spam"));
     std::cout << "[Filter] ContentFilter(\"spam\") attached to News topic.\n";
+
+    Topic* newsTopic = system.findTopic("News");
+    for (auto* f : newsTopic->getFilters()) {
+        if (auto* cf = dynamic_cast<ContentFilter*>(f)) {
+            cf->addKeyword("scam");
+            std::cout << "[Filter] ContentFilter updated with \"scam\" keyword.\n";
+            break;
+        }
+    }
 
     system.publish("News", "Breaking: Scientists discover water on Mars!");  
     system.publish("News", "SPAM: Click here to win a prize!!!");            
+    system.publish("News", "This is a scam do not click!");            
     system.publish("News", "Election results announced.", Priority::HIGH);   
 
     system.waitForCompletion();
 
-    std::cout << "\n[Carol's messages — 'SPAM' message should be absent]\n";
+    std::cout << "\n[Carol's messages]\n";
     system.displaySubscriberMessages(carol->getId());
 
-    banner("3. PriorityFilter Strategy");
+    banner("3. PriorityFilter Strategy & Updating");
 
     Topic* alerts = system.createTopic("Alerts", "High-priority alerts only");
     Subscriber* dave = system.addSubscriber("Dave");
     system.subscribe(dave->getId(), "Alerts");
 
-    system.addTopicFilter("Alerts",
-        std::make_unique<PriorityFilter>(Priority::HIGH));
+    system.addTopicFilter("Alerts", std::make_unique<PriorityFilter>(Priority::NORMAL));
+    std::cout << "[Filter] PriorityFilter(min=NORMAL) attached to Alerts topic.\n";
 
-    std::cout << "[Filter] PriorityFilter(min=HIGH) attached to Alerts topic.\n";
+    Topic* alertsTopic = system.findTopic("Alerts");
+    for (auto* f : alertsTopic->getFilters()) {
+        if (auto* pf = dynamic_cast<PriorityFilter*>(f)) {
+            pf->setPriority(Priority::HIGH);
+            std::cout << "[Filter] PriorityFilter updated to min=HIGH.\n";
+            break;
+        }
+    }
 
     system.publish("Alerts", "Info: System running normally.",  Priority::LOW);      
     system.publish("Alerts", "Info: Scheduled maintenance.",   Priority::NORMAL);   
@@ -91,7 +104,7 @@ int main() {
 
     system.waitForCompletion();
 
-    std::cout << "\n[Dave's messages — only HIGH/CRITICAL should appear]\n";
+    std::cout << "\n[Dave's messages]\n";
     system.displaySubscriberMessages(dave->getId());
 
     banner("4. Atomic ID Generation Stress Test");
@@ -107,7 +120,7 @@ int main() {
     }
     for (auto& th : threads) th.join();
 
-    std::cout << "[Test] Done. Displaying all subscribers (IDs must be unique):\n";
+    std::cout << "[Test] Done. Displaying all subscribers:\n";
     system.displaySubscribers();
 
     banner("5. Unsubscribe + Re-publish");
@@ -118,12 +131,22 @@ int main() {
     system.publish("Weather", "Storm warning!", Priority::CRITICAL);
     system.waitForCompletion();
 
-    std::cout << "\n[John's Weather messages — should be empty]\n";
+    std::cout << "\n[John's Weather messages]\n";
     system.displaySubscriberMessages(john->getId());
 
-    banner("6. System State");
+    banner("6. Clear Filters");
+    std::cout << "[Action] Clearing all filters from 'Alerts' topic...\n";
+    if (Topic* t = system.findTopic("Alerts")) {
+        t->clearFilters();
+    }
+    system.publish("Alerts", "LOW PRIORITY WARNING: This should now pass!", Priority::LOW);
+    system.waitForCompletion();
+    std::cout << "\n[Dave's messages after clearing filters]\n";
+    system.displaySubscriberMessages(dave->getId());
+
+    banner("7. System State");
     system.displayTopics();
 
-    std::cout << "\n[System] Shutting down — unique_ptr cleanup is automatic.\n";
+    std::cout << "\n[System] Shutting down.\n";
     return 0;
 }

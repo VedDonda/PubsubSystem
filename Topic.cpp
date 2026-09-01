@@ -64,6 +64,15 @@ void Topic::clearFilters(){
     filters_.clear();
 }
 
+std::vector<IMessageFilter*> Topic::getFilters() const {
+    std::lock_guard<std::mutex> lock(filtersMutex_);
+    std::vector<IMessageFilter*> res;
+    for (const auto& f : filters_) {
+        res.push_back(f.get());
+    }
+    return res;
+}
+
 bool Topic::passesFilters(const Message &msg) const{
     std::lock_guard<std::mutex> lock(filtersMutex_);
     for (const auto &f : filters_){

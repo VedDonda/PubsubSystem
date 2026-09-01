@@ -10,6 +10,8 @@ public:
     bool allow(const Message& msg) const override;
     std::string name() const override;
 
+    void setPriority(Priority minPriority);
+
 private:
     Priority minPriority_;
 };

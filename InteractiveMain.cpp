@@ -1,7 +1,10 @@
 #include "PubSubSystem.hpp"
+#include "PriorityFilter.hpp"
+#include "ContentFilter.hpp"
 #include <iostream>
 #include <string>
 #include <limits>
+#include <memory>
 
 void printMenu() {
     std::cout << "\n========== PUB-SUB SYSTEM ==========\n";
@@ -9,9 +12,9 @@ void printMenu() {
     std::cout << "  2.  Add Subscriber\n";
     std::cout << "  3.  Subscribe to Topic\n";
     std::cout << "  4.  Unsubscribe from Topic\n";
-    std::cout << "  5.  Publish Message (NORMAL priority)\n";
-    std::cout << "  6.  Publish Message (HIGH priority)\n";
-    std::cout << "  7.  Publish Message (CRITICAL priority)\n";
+    std::cout << "  5.  Publish Message\n";
+    std::cout << "  6.  Add / Update Filter on Topic\n";
+    std::cout << "  7.  Clear All Filters from Topic\n";
     std::cout << "  8.  View Subscriber Messages\n";
     std::cout << "  9.  View All Topics\n";
     std::cout << "  10. View All Subscribers\n";
@@ -97,22 +100,151 @@ int main() {
                 break;
             }
 
-            case 5:
-            case 6:
-            case 7: {
-                Priority p = (choice == 5) ? Priority::NORMAL
-                           : (choice == 6) ? Priority::HIGH
-                                           : Priority::CRITICAL;
+            case 5: {
                 std::cout << "  Topic name: ";
                 std::getline(std::cin, topicName);
                 std::cout << "  Message content: ";
                 std::getline(std::cin, content);
 
+                std::cout << "  Select priority:\n";
+                std::cout << "    1. LOW\n";
+                std::cout << "    2. NORMAL\n";
+                std::cout << "    3. HIGH\n";
+                std::cout << "    4. CRITICAL\n";
+                std::cout << "  Choice: ";
+
+                int pChoice;
+                if (!(std::cin >> pChoice) || pChoice < 1 || pChoice > 4) {
+                    std::cin.clear();
+                    std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+                    std::cout << "  [!] Invalid priority. Message not published.\n";
+                    break;
+                }
+                std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+
+                Priority p = (pChoice == 1) ? Priority::LOW
+                           : (pChoice == 2) ? Priority::NORMAL
+                           : (pChoice == 3) ? Priority::HIGH
+                                            : Priority::CRITICAL;
+
                 if (system.publish(topicName, content, p)) {
+                    const char* pLabel = (p == Priority::LOW)    ? "LOW"
+                                       : (p == Priority::NORMAL) ? "NORMAL"
+                                       : (p == Priority::HIGH)   ? "HIGH"
+                                                                  : "CRITICAL";
                     std::cout << "  [OK] Message enqueued for \"" << topicName
-                              << "\" (dispatching asynchronously).\n";
+                              << "\" with " << pLabel
+                              << " priority (dispatching asynchronously).\n";
                 } else {
                     std::cout << "  [!] Failed. Topic not found or inactive.\n";
+                }
+                break;
+            }
+
+            case 6: {
+                std::cout << "  Topic name: ";
+                std::getline(std::cin, topicName);
+
+                Topic* t = system.findTopic(topicName);
+                if (!t) {
+                    std::cout << "  [!] Topic \"" << topicName << "\" not found.\n";
+                    break;
+                }
+
+                std::cout << "  Filter type:\n";
+                std::cout << "    1. Priority Filter  (drop messages below a minimum priority)\n";
+                std::cout << "    2. Content Filter   (ban a keyword)\n";
+                std::cout << "  Choose filter type: ";
+
+                int fType;
+                if (!(std::cin >> fType) || fType < 1 || fType > 2) {
+                    std::cin.clear();
+                    std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+                    std::cout << "  [!] Invalid choice.\n";
+                    break;
+                }
+                std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+
+                if (fType == 1) {
+                    std::cout << "  Minimum priority to allow through:\n";
+                    std::cout << "    1. LOW      (allow everything)\n";
+                    std::cout << "    2. NORMAL   (block LOW)\n";
+                    std::cout << "    3. HIGH     (block LOW + NORMAL)\n";
+                    std::cout << "    4. CRITICAL (block all except CRITICAL)\n";
+                    std::cout << "  Choice: ";
+
+                    int pChoice;
+                    if (!(std::cin >> pChoice) || pChoice < 1 || pChoice > 4) {
+                        std::cin.clear();
+                        std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+                        std::cout << "  [!] Invalid priority.\n";
+                        break;
+                    }
+                    std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+
+                    Priority minP = (pChoice == 1) ? Priority::LOW
+                                  : (pChoice == 2) ? Priority::NORMAL
+                                  : (pChoice == 3) ? Priority::HIGH
+                                                   : Priority::CRITICAL;
+
+                    auto filters = t->getFilters();
+                    PriorityFilter* existing = nullptr;
+                    for (auto* f : filters) {
+                        if (auto* pf = dynamic_cast<PriorityFilter*>(f)) {
+                            existing = pf;
+                            break;
+                        }
+                    }
+
+                    if (existing) {
+                        existing->setPriority(minP);
+                    } else {
+                        t->addFilter(std::make_unique<PriorityFilter>(minP));
+                    }
+
+                    const char* label = (minP == Priority::LOW)    ? "LOW"
+                                       : (minP == Priority::NORMAL) ? "NORMAL"
+                                       : (minP == Priority::HIGH)   ? "HIGH"
+                                                                     : "CRITICAL";
+                    std::cout << "  [OK] Priority filter set on \"" << topicName
+                              << "\": only " << label << " and above will be delivered.\n";
+
+                } else {
+                    std::cout << "  Banned keyword to add: ";
+                    std::string keyword;
+                    std::getline(std::cin, keyword);
+
+                    auto filters = t->getFilters();
+                    ContentFilter* existing = nullptr;
+                    for (auto* f : filters) {
+                        if (auto* cf = dynamic_cast<ContentFilter*>(f)) {
+                            existing = cf;
+                            break;
+                        }
+                    }
+
+                    if (existing) {
+                        existing->addKeyword(keyword);
+                    } else {
+                        t->addFilter(std::make_unique<ContentFilter>(keyword));
+                    }
+
+                    std::cout << "  [OK] Keyword \"" << keyword
+                              << "\" added to content filter on \"" << topicName << "\".\n";
+                }
+                break;
+            }
+
+            case 7: {
+                std::cout << "  Topic name: ";
+                std::getline(std::cin, topicName);
+
+                Topic* t = system.findTopic(topicName);
+                if (t) {
+                    t->clearFilters();
+                    std::cout << "  [OK] All filters cleared from \"" << topicName << "\".\n";
+                } else {
+                    std::cout << "  [!] Topic \"" << topicName << "\" not found.\n";
                 }
                 break;
             }
@@ -128,7 +260,6 @@ int main() {
             case 9:
                 system.displayTopics();
                 break;
-
             case 10:
                 system.displaySubscribers();
                 break;

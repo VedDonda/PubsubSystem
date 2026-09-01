@@ -19,3 +19,7 @@ std::string PriorityFilter::name() const {
     };
     return "PriorityFilter(min=" + pStr(minPriority_) + ")";
 }
+
+void PriorityFilter::setPriority(Priority minPriority) {
+    minPriority_ = minPriority;
+}

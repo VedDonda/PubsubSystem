@@ -24,6 +24,7 @@ public:
 
     void addFilter(std::unique_ptr<IMessageFilter> filter);
     void clearFilters();
+    std::vector<IMessageFilter*> getFilters() const;
 
     void setActive(bool status);
     void displayInfo() const;
